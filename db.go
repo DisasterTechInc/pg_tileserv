@@ -17,10 +17,10 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 
 	// Database
-	"github.com/jackc/pgconn"
-	"github.com/jackc/pgx/v4"
-	"github.com/jackc/pgx/v4/log/logrusadapter"
-	"github.com/jackc/pgx/v4/pgxpool"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/tracelog"
 
 	// Config
 	"github.com/spf13/viper"
@@ -54,10 +54,12 @@ func dbConnect() (*pgxpool.Pool, error) {
 
 		// Read current log level and use one less-fine level
 		// below that
-		config.ConnConfig.Logger = logrusadapter.NewLogger(log.New())
 		levelString, _ := (log.GetLevel() - 1).MarshalText()
-		pgxLevel, _ := pgx.LogLevelFromString(string(levelString))
-		config.ConnConfig.LogLevel = pgxLevel
+		pgxLevel, _ := tracelog.LogLevelFromString(string(levelString))
+		config.ConnConfig.Tracer = &tracelog.TraceLog{
+			Logger:   logrusLogger(log.New()),
+			LogLevel: pgxLevel,
+		}
 
 		// When Azure managed-identity auth is enabled, inject a fresh Entra
 		// access token as the DB password before every new connection.
@@ -68,8 +70,12 @@ func dbConnect() (*pgxpool.Pool, error) {
 		}
 
 		// Connect!
-		globalDb, err = pgxpool.ConnectConfig(context.Background(), config)
+		globalDb, err = pgxpool.NewWithConfig(context.Background(), config)
 		if err != nil {
+			log.Fatal(err)
+		}
+		// pgxpool v5 connects lazily; ping so a bad connection fails at startup
+		if err = globalDb.Ping(context.Background()); err != nil {
 			log.Fatal(err)
 		}
 		dbName := config.ConnConfig.Config.Database
@@ -80,6 +86,30 @@ func dbConnect() (*pgxpool.Pool, error) {
 		return globalDb, err
 	}
 	return globalDb, nil
+}
+
+// logrusLogger adapts a logrus logger to the pgx tracelog interface.
+func logrusLogger(l *log.Logger) tracelog.LoggerFunc {
+	return func(ctx context.Context, level tracelog.LogLevel, msg string, data map[string]any) {
+		var logger log.FieldLogger = l
+		if data != nil {
+			logger = l.WithFields(data)
+		}
+		switch level {
+		case tracelog.LogLevelTrace:
+			logger.WithField("PGX_LOG_LEVEL", level).Debug(msg)
+		case tracelog.LogLevelDebug:
+			logger.Debug(msg)
+		case tracelog.LogLevelInfo:
+			logger.Info(msg)
+		case tracelog.LogLevelWarn:
+			logger.Warn(msg)
+		case tracelog.LogLevelError:
+			logger.Error(msg)
+		default:
+			logger.WithField("INVALID_PGX_LOG_LEVEL", level).Error(msg)
+		}
+	}
 }
 
 // defaultAzurePostgresScope is the Entra token scope for Azure Database for
