@@ -21,7 +21,7 @@ LABEL original_developer="Crunchy Data" \
 	org.opencontainers.image.vendor="Crunchy Data" \
 	os.version="3.21"
 
-RUN apk --no-cache add ca-certificates && mkdir /app
+RUN apk upgrade --no-cache && apk --no-cache add ca-certificates && mkdir /app
 WORKDIR /app/
 COPY --from=0 /app/pg_tileserv /app/
 COPY --from=0 /app/assets /app/assets
