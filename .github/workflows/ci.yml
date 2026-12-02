@@ -61,7 +61,8 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      TEST_DATABASE_URL: postgres://ts:ts@localhost:5432/ts?sslmode=disable
+      PGPASSWORD: ts
+      TEST_DATABASE_URL: postgres://ts:ts@localhost:5432/ts_test?sslmode=disable
     steps:
 
     - name: Checkout
@@ -71,6 +72,12 @@ jobs:
       uses: actions/setup-go@v5
       with:
         go-version-file: go.mod
+
+    # The postgis image pre-installs extra extensions (e.g. the tiger geocoder) in
+    # its default database, which adds layers that TestDBNoTables does not expect.
+    # The tests create the postgis extension themselves, so use an empty database.
+    - name: 'Create empty test database'
+      run: psql -h localhost -U ts -d ts -c 'CREATE DATABASE ts_test TEMPLATE template0'
 
     - name: Vet
       run: go vet ./...
