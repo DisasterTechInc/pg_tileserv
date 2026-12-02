@@ -10,12 +10,12 @@ jobs:
     steps:
 
     - name: 'Install Go'
-      uses: actions/setup-go@v4
+      uses: actions/setup-go@v5
       with:
         go-version: ${{ matrix.go-version }}
 
     - name: Checkout
-      uses: actions/checkout@v3
+      uses: actions/checkout@v4
 
     - name: Build
       run: make build
@@ -38,3 +38,42 @@ jobs:
     - name: 'Upload Zip'
       if: github.repository == 'CrunchyData/pg_tileserv' && github.ref_name == 'master'
       run: aws s3 sync ./upload s3://postgisftw
+
+  test:
+    name: Test (PostGIS ${{ matrix.postgis }})
+    strategy:
+      fail-fast: false
+      matrix:
+        postgis: ['16-3.5', '17-3.6']
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgis/postgis:${{ matrix.postgis }}
+        env:
+          POSTGRES_USER: ts
+          POSTGRES_PASSWORD: ts
+          POSTGRES_DB: ts
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ts -d ts"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://ts:ts@localhost:5432/ts?sslmode=disable
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: 'Install Go'
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: go.mod
+
+    - name: Vet
+      run: go vet ./...
+
+    - name: Test
+      run: go test -v -count=1 ./...
