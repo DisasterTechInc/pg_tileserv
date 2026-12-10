@@ -1,6 +1,6 @@
 # Lightweight Alpine-based pg_tileserv Docker Image
 # Author: Just van den Broecke
-FROM golang:1.26-alpine3.23
+FROM golang:1.27.5-alpine3.23
 
 # Build ARGS
 ARG VERSION="latest-alpine-3.21"
